@@ -1,109 +1,601 @@
-loadstring(game:HttpGet("https://raw.githubusercontent.com/clemonlang/clemon_roclothes/refs/heads/main/ClemonRC.lua"))() -- Your original script
-loadstring([[ 
-    local player = game.Players.LocalPlayer
-    local playerGui = player:WaitForChild("PlayerGui")
- 
-    if playerGui:FindFirstChild("SimpleCButton") then
-        playerGui.SimpleCButton:Destroy()
-    end
- 
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "SimpleCButton"
-    screenGui.ResetOnSpawn = false
-    screenGui.IgnoreGuiInset = true
-    screenGui.DisplayOrder = 999
-    screenGui.Parent = playerGui
- 
-    local button = Instance.new("TextButton")
-    button.Name = "CButton"
-    button.Size = UDim2.new(0, 58, 0, 58)
-    button.Position = UDim2.new(0.9, 0, 0.8, 0)
-    button.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-    button.Text = "67   C"
-    button.TextColor3 = Color3.fromRGB(255, 255, 255)
-    button.TextScaled = true
-    button.Font = Enum.Font.GothamBold
-    button.BorderSizePixel = 0
-    button.Active = true
-    button.Parent = screenGui
- 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 12)
-    corner.Parent = button
- 
-    local stroke = Instance.new("UIStroke")
-    stroke.Thickness = 3
-    stroke.Color = Color3.fromRGB(80, 180, 255)
-    stroke.Parent = button
- 
-    local UserInputService = game:GetService("UserInputService")
-    local VirtualInputManager = game:GetService("VirtualInputManager")
- 
-    local originalPos = button.Position
- 
-    local function setPressed(pressed)
-        if pressed then
-            button.BackgroundColor3 = Color3.fromRGB(0, 100, 220)
-            button.TextColor3 = Color3.fromRGB(255, 255, 100)
-            button.Position = originalPos + UDim2.new(0, 0, 0, 4)
-        else
-            button.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-            button.TextColor3 = Color3.fromRGB(255, 255, 255)
-            button.Position = originalPos
-        end
-    end
- 
-    -- Click to type C
-    button.MouseButton1Down:Connect(function()
-        VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.C, false, game)
-        setPressed(true)
-    end)
- 
-    button.MouseButton1Up:Connect(function()
-        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.C, false, game)
-        setPressed(false)
-    end)
- 
-    -- Draggable
-    local dragging = false
-    local dragStart, startPos
- 
-    button.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = button.Position
-            originalPos = button.Position
-        end
-    end)
- 
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            button.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-            originalPos = button.Position
-        end
-    end)
- 
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end)
- 
-    -- Real C key also highlights
-    UserInputService.InputBegan:Connect(function(input, gp)
-        if gp then return end
-        if input.KeyCode == Enum.KeyCode.C then
-            setPressed(true)
-        end
-    end)
- 
-    UserInputService.InputEnded:Connect(function(input)
-        if input.KeyCode == Enum.KeyCode.C then
-            setPressed(false)
-        end
-    end)
- 
-    print("✅ Draggable C Button loaded with ClemonRC")
-]])()
+--== Clemon Hub 18+ ==--
+-- ClemonRC com física por personagem + hub de controle por alvo.
+
+local Players = game:GetService("Players")
+local UIS     = game:GetService("UserInputService")
+local VIM     = game:GetService("VirtualInputManager")
+local plr     = Players.LocalPlayer
+local pg      = plr:WaitForChild("PlayerGui")
+
+local SRC = "https://raw.githubusercontent.com/clemonlang/clemon_roclothes/refs/heads/main/ClemonRC.lua"
+
+local oldGui = pg:FindFirstChild("ClemonHub")
+if oldGui then oldGui:Destroy() end
+
+local raw = game:HttpGet(SRC)
+
+-- ===== PATCHES =====
+raw = raw:gsub("local PlayerData = {", "PlayerData = {", 1)
+raw = raw:gsub("local PositionPhysicsMultiply = 1", "PositionPhysicsMultiply = 1", 1)
+raw = raw:gsub("local RotationPhysicsMultiply = 4", "RotationPhysicsMultiply = 4", 1)
+raw = raw:gsub("local Character = Player.Character",
+	"local Character = Property.Base and Property.Base:FindFirstAncestorOfClass('Model') or Player.Character", 1)
+
+raw = raw .. [[
+
+_G.ClemonAPI = {
+	Execute  = Function.CharacterExecute,
+	Reset    = Function.CharacterReset,
+	Data     = PlayerData,
+	NewData  = Function.PlayerDataDefault,
+	PartList = Function.PartListDefault,
+}
+]]
+
+local okLoad, errLoad = pcall(loadstring(raw))
+if not okLoad then warn("[Clemon] " .. tostring(errLoad)) end
+
+local API = _G.ClemonAPI
+if not API then warn("[Clemon] API indisponível") return end
+
+-- ===== ESTADO =====
+local ACCENT = Color3.fromRGB(80, 180, 255)
+local PINK   = Color3.fromRGB(255, 92, 160)
+local BG     = Color3.fromRGB(18, 18, 20)
+local SIDE   = Color3.fromRGB(27, 27, 31)
+local ROW    = Color3.fromRGB(40, 40, 45)
+local TXT    = Color3.fromRGB(238, 238, 240)
+
+local state = setmetatable({}, { __index = function(t, p)
+	local s = { morph = "ClemonFemale", noBreasts = false, noVag = false, noButt = false, physics = true, uv = false }
+	rawset(t, p, s)
+	return s
+end })
+
+local target = nil
+local watched = setmetatable({}, { __mode = "k" })
+local lastBuild = {}
+local applied = {}
+
+-- ===== UI BASE =====
+local gui = Instance.new("ScreenGui")
+gui.Name = "ClemonHub"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
+gui.Parent = pg
+
+local function corner(parent, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = parent
+	return c
+end
+
+local function newBtn(parent, text, size, pos, color, textColor)
+	local b = Instance.new("TextButton")
+	b.Size = size
+	b.Position = pos
+	b.BackgroundColor3 = color or ROW
+	b.Text = text
+	b.TextColor3 = textColor or TXT
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 12
+	b.BorderSizePixel = 0
+	b.Parent = parent
+	corner(b, 7)
+	return b
+end
+
+local function newLabel(parent, text, size, pos, color, sizeText, order)
+	local l = Instance.new("TextLabel")
+	l.Size = size
+	l.Position = pos or UDim2.new()
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextColor3 = color or TXT
+	l.Font = Enum.Font.Gotham
+	l.TextSize = sizeText or 11
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	if order then l.LayoutOrder = order end
+	l.Parent = parent
+	return l
+end
+
+-- Botão C
+local cBtn = newBtn(gui, "67   C", UDim2.new(0, 58, 0, 58), UDim2.new(0.9, 0, 0.8, 0), Color3.fromRGB(25, 25, 25), Color3.fromRGB(255, 255, 255))
+cBtn.TextScaled = true
+corner(cBtn, 12)
+local cStroke = Instance.new("UIStroke")
+cStroke.Thickness = 3
+cStroke.Color = ACCENT
+cStroke.Parent = cBtn
+
+local cPos = cBtn.Position
+
+local function pressFx(on)
+	if on then
+		cBtn.BackgroundColor3 = Color3.fromRGB(0, 100, 220)
+		cBtn.TextColor3 = Color3.fromRGB(255, 255, 100)
+		cBtn.Position = cPos + UDim2.new(0, 0, 0, 4)
+	else
+		cBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+		cBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		cBtn.Position = cPos
+	end
+end
+
+cBtn.MouseButton1Down:Connect(function()
+	VIM:SendKeyEvent(true, Enum.KeyCode.C, false, game)
+	pressFx(true)
+end)
+cBtn.MouseButton1Up:Connect(function()
+	VIM:SendKeyEvent(false, Enum.KeyCode.C, false, game)
+	pressFx(false)
+end)
+
+local dragging, dragStart, startPos = false, nil, nil
+cBtn.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging, dragStart, startPos = true, input.Position, cBtn.Position
+		cPos = cBtn.Position
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local d = input.Position - dragStart
+		cBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		cPos = cBtn.Position
+	end
+end)
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
+
+-- Botão menu
+local menuBtn = newBtn(gui, "≡", UDim2.new(0, 34, 0, 34), UDim2.new(0.9, -42, 0.8, 4), Color3.fromRGB(25, 25, 25), ACCENT)
+menuBtn.TextSize = 20
+
+-- ===== JANELA =====
+local win = Instance.new("Frame")
+win.Size = UDim2.new(0, 392, 0, 312)
+win.Position = UDim2.new(0.5, -196, 0.5, -156)
+win.BackgroundColor3 = BG
+win.BorderSizePixel = 0
+win.Parent = gui
+corner(win, 14)
+local winStroke = Instance.new("UIStroke")
+winStroke.Thickness = 2
+winStroke.Color = ACCENT
+winStroke.Parent = win
+
+local head = Instance.new("Frame")
+head.Size = UDim2.new(1, 0, 0, 28)
+head.BackgroundColor3 = SIDE
+head.BorderSizePixel = 0
+head.Parent = win
+corner(head, 14)
+
+newLabel(head, "CLEMON HUB", UDim2.new(1, -80, 1, 0), UDim2.new(0, 10, 0, 0), ACCENT, 13).Font = Enum.Font.GothamBold
+
+local badge = Instance.new("TextLabel")
+badge.Size = UDim2.new(0, 34, 0, 16)
+badge.Position = UDim2.new(1, -68, 0, 6)
+badge.BackgroundColor3 = PINK
+badge.Text = "18+"
+badge.TextColor3 = Color3.fromRGB(255, 255, 255)
+badge.Font = Enum.Font.GothamBold
+badge.TextSize = 10
+badge.BorderSizePixel = 0
+badge.Parent = head
+corner(badge, 5)
+
+local closeBtn = newBtn(head, "×", UDim2.new(0, 24, 0, 24), UDim2.new(1, -28, 0, 2), ROW, TXT)
+closeBtn.MouseButton1Click:Connect(function() win.Visible = false end)
+menuBtn.MouseButton1Click:Connect(function() win.Visible = not win.Visible end)
+
+local headDrag, headStart, headPos = false, nil, nil
+head.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		headDrag, headStart, headPos = true, input.Position, win.Position
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if headDrag and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local d = input.Position - headStart
+		win.Position = UDim2.new(headPos.X.Scale, headPos.X.Offset + d.X, headPos.Y.Scale, headPos.Y.Offset + d.Y)
+	end
+end)
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		headDrag = false
+	end
+end)
+
+-- Sidebar
+local side = Instance.new("Frame")
+side.Size = UDim2.new(0, 94, 1, -28)
+side.Position = UDim2.new(0, 0, 0, 28)
+side.BackgroundColor3 = SIDE
+side.BorderSizePixel = 0
+side.Parent = win
+
+local sideLayout = Instance.new("UIListLayout")
+sideLayout.Padding = UDim.new(0, 4)
+sideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sideLayout.Parent = side
+
+local sidePad = Instance.new("UIPadding")
+sidePad.PaddingTop = UDim.new(0, 6)
+sidePad.PaddingLeft = UDim.new(0, 6)
+sidePad.PaddingRight = UDim.new(0, 6)
+sidePad.Parent = side
+
+-- Área de conteúdo
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -100, 1, -36)
+content.Position = UDim2.new(0, 98, 0, 32)
+content.BackgroundTransparency = 1
+content.Parent = win
+
+local pages = {}
+local tabBtns = {}
+
+local function newPage(order)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, 0, 1, 0)
+	f.BackgroundTransparency = 1
+	f.Visible = false
+	f.Parent = content
+	local l = Instance.new("UIListLayout")
+	l.Padding = UDim.new(0, 5)
+	l.SortOrder = Enum.SortOrder.LayoutOrder
+	l.Parent = f
+	return f
+end
+
+local function newRow(parent, order)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, 0, 0, 24)
+	f.BackgroundTransparency = 1
+	f.LayoutOrder = order
+	f.Parent = parent
+	local l = Instance.new("UIListLayout")
+	l.FillDirection = Enum.FillDirection.Horizontal
+	l.Padding = UDim.new(0, 5)
+	l.Parent = f
+	return f
+end
+
+local function showPage(name)
+	for key, page in pairs(pages) do
+		page.Visible = (key == name)
+	end
+	for key, btn in pairs(tabBtns) do
+		btn.BackgroundColor3 = (key == name) and ACCENT or ROW
+		btn.TextColor3 = (key == name) and Color3.fromRGB(15, 15, 15) or TXT
+	end
+end
+
+local function addTab(name, label, order)
+	local b = newBtn(side, label, UDim2.new(1, 0, 0, 26), UDim2.new(), ROW, TXT)
+	b.LayoutOrder = order
+	b.TextSize = 11
+	b.MouseButton1Click:Connect(function() showPage(name) end)
+	tabBtns[name] = b
+	pages[name] = newPage(order)
+	return pages[name]
+end
+
+-- ===== LÓGICA =====
+local function ready(p)
+	return p and p.Character and p.Character:FindFirstChildOfClass("Humanoid") and p.Character.PrimaryPart
+end
+
+local function build(p, force)
+	if not ready(p) then return end
+	local now = os.clock()
+	if not force and (now - (lastBuild[p] or 0)) < 0.25 then return end
+	lastBuild[p] = now
+
+	local name = p.Name
+	if not API.Data[name] then API.Data[name] = API.NewData() end
+	local d = API.Data[name]
+	local st = state[p]
+
+	local list = API.PartList()
+	local morph = list[st.morph] or list.ClemonFemale
+	if st.noBreasts then morph.Breasts = {} end
+	if st.noVag then morph.Vaginas = {} end
+	if st.noButt then morph.Butts = {} end
+
+	d.SelectedMorph = morph
+	d.BodyPartPhysics = st.physics
+	d.UVToggle = st.uv
+
+	applied[p] = true
+	API.Execute(p.Character, name)
+end
+
+local function resetOne(p)
+	if not p or not p.Character then return end
+	pcall(API.Reset, p.Character, p.Name)
+	state[p] = nil
+	applied[p] = nil
+end
+
+local function scale(p, delta)
+	if not p then return end
+	if not API.Data[p.Name] then API.Data[p.Name] = API.NewData() end
+	local d = API.Data[p.Name]
+	d.BreastsScale = math.clamp((d.BreastsScale or 1) + delta, 0.3, 5)
+	d.ButtsScale = math.clamp((d.ButtsScale or 1) + delta, 0.3, 5)
+	build(p, true)
+end
+
+local function watch(p)
+	if watched[p] then return end
+	watched[p] = p.CharacterAdded:Connect(function()
+		task.wait(1.2)
+		if target == p and applied[p] then build(p, true) end
+	end)
+end
+
+-- ===== PÁGINA: ALVOS =====
+local pTargets = pages.Alvos
+local listFrame = Instance.new("ScrollingFrame")
+listFrame.Size = UDim2.new(1, 0, 0, 150)
+listFrame.BackgroundColor3 = Color3.fromRGB(13, 13, 15)
+listFrame.BorderSizePixel = 0
+listFrame.ScrollBarThickness = 4
+listFrame.LayoutOrder = 1
+listFrame.Parent = pTargets
+corner(listFrame, 8)
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 3)
+listLayout.Parent = listFrame
+listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	listFrame.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 6)
+end)
+
+local listPad = Instance.new("UIPadding")
+listPad.PaddingTop = UDim.new(0, 4)
+listPad.PaddingLeft = UDim.new(0, 4)
+listPad.PaddingRight = UDim.new(0, 4)
+listPad.Parent = listFrame
+
+local rows = {}
+local refreshList
+
+local function selectPlayer(p)
+	target = p
+	watch(p)
+	refreshList()
+	build(p, true)
+	updateInfo()
+end
+
+refreshList = function()
+	for _, r in pairs(rows) do r:Destroy() end
+	rows = {}
+	local players = Players:GetPlayers()
+	table.sort(players, function(a, b) return a.Name:lower() < b.Name:lower() end)
+	for _, p in ipairs(players) do
+		local row = newBtn(listFrame, (p == plr and "• " or "  ") .. p.Name, UDim2.new(1, -8, 0, 22), UDim2.new(), (p == target) and ACCENT or ROW, (p == target) and Color3.fromRGB(15, 15, 15) or TXT)
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.Font = Enum.Font.Gotham
+		row.TextSize = 11
+		row.MouseButton1Click:Connect(function() selectPlayer(p) end)
+		table.insert(rows, row)
+	end
+end
+
+local row1 = newRow(pTargets, 2)
+newBtn(row1, "APLICAR", UDim2.new(0.5, -3, 1, 0), UDim2.new(), ACCENT, Color3.fromRGB(15, 15, 15)).MouseButton1Click:Connect(function()
+	if target then build(target, true) end
+end)
+newBtn(row1, "EM TODOS", UDim2.new(0.5, -3, 1, 0), UDim2.new(), ROW, TXT).MouseButton1Click:Connect(function()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if ready(p) then build(p, true) end
+	end
+end)
+
+local row2 = newRow(pTargets, 3)
+newBtn(row2, "RESETAR ALVO", UDim2.new(0.5, -3, 1, 0), UDim2.new(), ROW, TXT).MouseButton1Click:Connect(function()
+	resetOne(target)
+end)
+newBtn(row2, "LIMPAR TUDO", UDim2.new(0.5, -3, 1, 0), UDim2.new(), Color3.fromRGB(70, 35, 45), TXT).MouseButton1Click:Connect(function()
+	for p in pairs(applied) do resetOne(p) end
+	applied = {}
+end)
+
+-- ===== PÁGINA: 18+ =====
+local p18 = pages["18+"]
+local info = newLabel(p18, "alvo: —", UDim2.new(1, 0, 0, 18), UDim2.new(), PINK, 11, 1)
+
+local rowB = newRow(p18, 2)
+newBtn(rowB, "SEIOS  +", UDim2.new(0.5, -3, 1, 0), UDim2.new(), PINK, Color3.fromRGB(15, 15, 15)).MouseButton1Click:Connect(function()
+	scale(target, 0.2)
+	updateInfo()
+end)
+newBtn(rowB, "SEIOS  −", UDim2.new(0.5, -3, 1, 0), UDim2.new(), ROW, TXT).MouseButton1Click:Connect(function()
+	scale(target, -0.2)
+	updateInfo()
+end)
+
+local rowC = newRow(p18, 3)
+newBtn(rowC, "BUNDA  +", UDim2.new(0.5, -3, 1, 0), UDim2.new(), PINK, Color3.fromRGB(15, 15, 15)).MouseButton1Click:Connect(function()
+	scale(target, 0.2)
+	updateInfo()
+end)
+newBtn(rowC, "BUNDA  −", UDim2.new(0.5, -3, 1, 0), UDim2.new(), ROW, TXT).MouseButton1Click:Connect(function()
+	scale(target, -0.2)
+	updateInfo()
+end)
+
+local rowD = newRow(p18, 4)
+local btnBreasts = newBtn(rowD, "SEIOS", UDim2.new(0.33, -3, 1, 0), UDim2.new(), ROW, TXT)
+local btnVag = newBtn(rowD, "VAGINA", UDim2.new(0.33, -3, 1, 0), UDim2.new(), ROW, TXT)
+local btnButt = newBtn(rowD, "BUNDA", UDim2.new(0.33, -3, 1, 0), UDim2.new(), ROW, TXT)
+
+btnBreasts.MouseButton1Click:Connect(function()
+	if not target then return end
+	state[target].noBreasts = not state[target].noBreasts
+	build(target, true)
+	updateInfo()
+end)
+btnVag.MouseButton1Click:Connect(function()
+	if not target then return end
+	state[target].noVag = not state[target].noVag
+	build(target, true)
+	updateInfo()
+end)
+btnButt.MouseButton1Click:Connect(function()
+	if not target then return end
+	state[target].noButt = not state[target].noButt
+	build(target, true)
+	updateInfo()
+end)
+
+local rowE = newRow(p18, 5)
+newBtn(rowE, "SEIOS 100%", UDim2.new(0.5, -3, 1, 0), UDim2.new(), ROW, TXT).MouseButton1Click:Connect(function()
+	if not target then return end
+	if not API.Data[target.Name] then API.Data[target.Name] = API.NewData() end
+	API.Data[target.Name].BreastsScale = 1
+	API.Data[target.Name].ButtsScale = 1
+	build(target, true)
+	updateInfo()
+end)
+newBtn(rowE, "SEIOS 200%", UDim2.new(0.5, -3, 1, 0), UDim2.new(), ROW, TXT).MouseButton1Click:Connect(function()
+	if not target then return end
+	if not API.Data[target.Name] then API.Data[target.Name] = API.NewData() end
+	API.Data[target.Name].BreastsScale = 2
+	API.Data[target.Name].ButtsScale = 2
+	build(target, true)
+	updateInfo()
+end)
+
+-- ===== PÁGINA: CORPO =====
+local pBody = pages.Corpo
+newLabel(pBody, "morph do alvo", UDim2.new(1, 0, 0, 16), UDim2.new(), Color3.fromRGB(150, 150, 160), 10, 1)
+
+local morphBtns = {}
+local function setMorph(name)
+	if not target then return end
+	state[target].morph = name
+	build(target, true)
+	updateInfo()
+end
+
+for i, opt in ipairs({ { "ClemonFemale", "FÊMEA" }, { "ClemonMale", "MACHO" }, { "RoClothes1", "ROCLOTHES" } }) do
+	local b = newBtn(pBody, opt[2], UDim2.new(1, 0, 0, 24), UDim2.new(), ROW, TXT)
+	b.LayoutOrder = 2 + i
+	b.MouseButton1Click:Connect(function() setMorph(opt[1]) end)
+	morphBtns[opt[1]] = b
+end
+
+local uvBtn = newBtn(pBody, "ROUPA / UV: OFF", UDim2.new(1, 0, 0, 24), UDim2.new(), ROW, TXT)
+uvBtn.LayoutOrder = 6
+uvBtn.MouseButton1Click:Connect(function()
+	if not target then return end
+	state[target].uv = not state[target].uv
+	build(target, true)
+	updateInfo()
+end)
+
+-- ===== PÁGINA: FÍSICA =====
+local pPhys = pages.Fisica
+newLabel(pPhys, "intensidade do jiggle", UDim2.new(1, 0, 0, 16), UDim2.new(), Color3.fromRGB(150, 150, 160), 10, 1)
+
+local intensity = 1
+local iBtns = {}
+for i, v in ipairs({ 0.5, 1, 2, 4 }) do
+	local b = newBtn(pPhys, tostring(v) .. "x", UDim2.new(0.25, -4, 0, 24), UDim2.new(), ROW, TXT)
+	b.LayoutOrder = 1 + i
+	b.MouseButton1Click:Connect(function()
+		intensity = v
+		PositionPhysicsMultiply = 1 * v
+		RotationPhysicsMultiply = 4 * v
+		for k, btn in pairs(iBtns) do
+			btn.BackgroundColor3 = (k == v) and ACCENT or ROW
+		end
+	end)
+	iBtns[v] = b
+end
+
+local physBtn = newBtn(pPhys, "FÍSICA NO ALVO: ON", UDim2.new(1, 0, 0, 24), UDim2.new(), ROW, TXT)
+physBtn.LayoutOrder = 6
+physBtn.MouseButton1Click:Connect(function()
+	if not target then return end
+	state[target].physics = not state[target].physics
+	build(target, true)
+	updateInfo()
+end)
+
+newLabel(pPhys, "cada alvo tem física própria agora", UDim2.new(1, 0, 0, 14), UDim2.new(), Color3.fromRGB(120, 120, 130), 9, 7)
+
+-- ===== SYNC DE ESTADO NA UI =====
+function updateInfo()
+	if not target then
+		info.Text = "alvo: —"
+		return
+	end
+	local st = state[target]
+	local d = API.Data[target.Name] or {}
+	local bs = math.floor(((d.BreastsScale or 1) * 100) + 0.5)
+	info.Text = "alvo: " .. target.Name .. "  |  seios " .. tostring(bs) .. "%"
+
+	btnBreasts.BackgroundColor3 = (not st.noBreasts) and PINK or ROW
+	btnVag.BackgroundColor3 = (not st.noVag) and PINK or ROW
+	btnButt.BackgroundColor3 = (not st.noButt) and PINK or ROW
+
+	for k, b in pairs(morphBtns) do
+		b.BackgroundColor3 = (st.morph == k) and ACCENT or ROW
+		b.TextColor3 = (st.morph == k) and Color3.fromRGB(15, 15, 15) or TXT
+	end
+
+	uvBtn.Text = "ROUPA / UV: " .. (st.uv and "ON" or "OFF")
+	physBtn.Text = "FÍSICA NO ALVO: " .. (st.physics and "ON" or "OFF")
+end
+
+-- ===== TABS =====
+addTab("Alvos", "ALVOS", 1)
+addTab("18+", "18+  SEXY", 2)
+addTab("Corpo", "CORPO", 3)
+addTab("Fisica", "FÍSICA", 4)
+
+pages.Alvos.LayoutOrder = 1
+showPage("Alvos")
+
+Players.PlayerAdded:Connect(refreshList)
+Players.PlayerRemoving:Connect(function(p)
+	watched[p] = nil
+	applied[p] = nil
+	state[p] = nil
+	if target == p then target = nil end
+	refreshList()
+	updateInfo()
+end)
+
+UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.C then pressFx(true) end
+end)
+UIS.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.C then pressFx(false) end
+end)
+
+-- boot
+PositionPhysicsMultiply = 1
+RotationPhysicsMultiply = 4
+refreshList()
+target = plr
+watch(plr)
+build(plr, true)
+updateInfo()
+task.delay(1.5, function() build(plr, true) end)
+
+print("✅ Clemon Hub 18+ pronto — física por personagem ativa")
